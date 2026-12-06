@@ -1,82 +1,21 @@
-// components/ManageMedicinesView.tsx
-import React, { useState } from "react";
-import { PlusIcon, TrashIcon, GripVerticalIcon } from "lucide-react";
-import { toast } from "sonner";
+// Manage view: add medicines, reorder them with Astryx's reorder handle, and
+// delete with an undo toast.
+import { Pill, Plus, Trash2 } from "lucide-react";
+import { useMemo, useState } from "react";
+import { createReorderable } from "@astryxdesign/core";
+import { Button } from "@astryxdesign/core/Button";
+import { Card } from "@astryxdesign/core/Card";
+import { EmptyState } from "@astryxdesign/core/EmptyState";
+import { Heading } from "@astryxdesign/core/Heading";
+import { Icon } from "@astryxdesign/core/Icon";
+import { IconButton } from "@astryxdesign/core/IconButton";
+import { List, ListItem } from "@astryxdesign/core/List";
+import { Text } from "@astryxdesign/core/Text";
+import { TextInput } from "@astryxdesign/core/TextInput";
+import { useToast } from "@astryxdesign/core/Toast";
+import { VStack } from "@astryxdesign/core/VStack";
+import { validateMedicineName } from "../lib/validation";
 import type { MedicineItem } from "../types";
-
-import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { EmptyState } from "@/components/ui/empty-state";
-import { validateMedicineName } from "@/lib/validation";
-
-import {
-  DndContext,
-  closestCenter,
-  KeyboardSensor,
-  PointerSensor,
-  TouchSensor,
-  useSensor,
-  useSensors,
-  type DragEndEvent,
-  DragOverlay,
-} from "@dnd-kit/core";
-import {
-  SortableContext,
-  sortableKeyboardCoordinates,
-  verticalListSortingStrategy,
-  arrayMove,
-  useSortable,
-} from "@dnd-kit/sortable";
-import { CSS } from "@dnd-kit/utilities";
-
-interface SortableMedicineItemProps {
-  medicine: MedicineItem;
-  onDelete: (medicine: MedicineItem) => void;
-}
-
-const SortableMedicineItem: React.FC<SortableMedicineItemProps> = ({ medicine, onDelete }) => {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
-    id: medicine.id,
-  });
-
-  const style = {
-    transform: CSS.Transform.toString(transform),
-    transition,
-    zIndex: isDragging ? 10 : 0,
-    opacity: isDragging ? 0 : 1,
-    boxShadow: isDragging ? "0 4px 8px rgba(0,0,0,0.1)" : "none",
-  };
-
-  return (
-    <Card
-      ref={setNodeRef}
-      style={style}
-      className="bg-card flex flex-row items-center justify-between rounded-xl border border-border py-2.5 pl-2 pr-1.5 shadow-card transition-shadow duration-200 hover:shadow-float"
-    >
-      <button
-        type="button"
-        className="text-muted-foreground hover:text-foreground hover:bg-muted cursor-grab rounded-lg p-1.5 transition-colors duration-150 active:cursor-grabbing"
-        {...listeners}
-        {...attributes}
-        aria-label="Drag to reorder medicine"
-        style={{ touchAction: "none" }}
-      >
-        <GripVerticalIcon className="w-4 h-4" />
-      </button>
-      <span className="text-foreground ml-1 flex-grow font-medium text-sm">{medicine.name}</span>
-      <Button
-        variant="ghost"
-        size="icon"
-        onClick={() => onDelete(medicine)}
-        className="text-destructive/70 hover:text-destructive hover:bg-destructive/10 ml-1 shrink-0"
-        aria-label={`Delete ${medicine.name}`}
-      >
-        <TrashIcon className="w-4 h-4" />
-      </Button>
-    </Card>
-  );
-};
 
 interface ManageMedicinesViewProps {
   medicines: MedicineItem[];
@@ -86,43 +25,36 @@ interface ManageMedicinesViewProps {
   onRestoreMedicine: (medicine: MedicineItem) => void;
 }
 
-const ManageMedicinesView: React.FC<ManageMedicinesViewProps> = ({
+const ManageMedicinesView = ({
   medicines,
   onAddMedicine,
   onDeleteMedicine,
   onReorderMedicines,
   onRestoreMedicine,
-}) => {
+}: ManageMedicinesViewProps) => {
+  const showToast = useToast();
   const [newMedicineName, setNewMedicineName] = useState("");
-  const [activeMedicine, setActiveMedicine] = useState<MedicineItem | null>(null);
 
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 3 } }),
-    useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 5 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  const reorderable = useMemo(
+    () =>
+      createReorderable<string>({
+        onReorder: ({ key, to }) => {
+          const from = medicines.findIndex((medicine) => medicine.id === key);
+          if (from === -1) return;
+          const next = [...medicines];
+          const [moved] = next.splice(from, 1);
+          if (!moved) return;
+          next.splice(to, 0, moved);
+          onReorderMedicines(next);
+        },
+      }),
+    [medicines, onReorderMedicines],
   );
 
-  const handleDragStart = (event: DragEndEvent) => {
-    const { active } = event;
-    setActiveMedicine(medicines.find((med) => med.id === active.id) || null);
-  };
-
-  const handleDragEnd = (event: DragEndEvent) => {
-    const { active, over } = event;
-    if (active.id !== over?.id) {
-      const oldIndex = medicines.findIndex((med) => med.id === active.id);
-      const newIndex = medicines.findIndex((med) => med.id === over?.id);
-      const newOrder = arrayMove(medicines, oldIndex, newIndex);
-      onReorderMedicines(newOrder);
-    }
-    setActiveMedicine(null);
-  };
-
-  const handleAdd = (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleAdd = () => {
     const error = validateMedicineName(medicines, newMedicineName);
     if (error) {
-      toast.error(error);
+      showToast({ body: error, type: "error" });
       return;
     }
     onAddMedicine(newMedicineName.trim());
@@ -131,77 +63,91 @@ const ManageMedicinesView: React.FC<ManageMedicinesViewProps> = ({
 
   const handleDelete = (medicine: MedicineItem) => {
     onDeleteMedicine(medicine.id);
-    toast.success(`"${medicine.name}" deleted`, {
-      action: { label: "Undo", onClick: () => onRestoreMedicine(medicine) },
+
+    let dismiss = () => {};
+    dismiss = showToast({
+      body: `"${medicine.name}" deleted`,
+      autoHideDuration: 6000,
+      endContent: (
+        <Button
+          label="Undo"
+          variant="ghost"
+          size="sm"
+          onClick={() => {
+            onRestoreMedicine(medicine);
+            dismiss();
+          }}
+        />
+      ),
     });
   };
 
   return (
-    <div className="space-y-4 p-4 sm:p-6">
-      <div className="text-center">
-        <h2 className="text-xl font-bold tracking-tight">Manage Medicines</h2>
-        <p className="text-xs text-muted-foreground sm:text-sm">
-          Add, reorder, and manage your medications and supplements
-        </p>
-      </div>
+    <VStack gap={4} paddingBlockEnd={2}>
+      <VStack gap={0.5}>
+        <Heading level={1}>Manage medicines</Heading>
+        <Text type="supporting">Add, reorder, and manage your medications and supplements.</Text>
+      </VStack>
 
-      <div className="bg-card rounded-xl border border-border p-4 shadow-card">
-        <h3 className="mb-3 text-sm font-semibold">Add New Medicine/Supplement</h3>
-        <form onSubmit={handleAdd} className="flex flex-col gap-3 sm:flex-row">
-          <Input
-            id="new-medicine"
-            type="text"
+      <Card padding={3}>
+        <VStack gap={2}>
+          <Text type="label">Add a medicine or supplement</Text>
+          <TextInput
+            label="Medicine name"
+            isLabelHidden
             value={newMedicineName}
-            onChange={(e) => setNewMedicineName(e.target.value)}
-            placeholder="e.g., Vitamin B12, Aspirin, Fish Oil"
-            className="w-full flex-1 text-sm"
-            aria-label="Medicine name"
+            onChange={setNewMedicineName}
+            onEnter={handleAdd}
+            placeholder="e.g. Vitamin B12, Aspirin, Fish Oil"
           />
-          <Button type="submit" className="w-full sm:w-auto sm:px-6">
-            <PlusIcon className="w-4 h-4" /> Add
-          </Button>
-        </form>
-      </div>
+          <Button
+            label="Add medicine"
+            variant="primary"
+            icon={<Icon icon={Plus} />}
+            width="100%"
+            onClick={handleAdd}
+          />
+        </VStack>
+      </Card>
 
-      <div className="bg-card rounded-xl border border-border p-4 shadow-card">
-        <div className="mb-3 flex items-baseline justify-between">
-          <h3 className="text-sm font-semibold">Your Medicines ({medicines.length})</h3>
-          {medicines.length > 0 && <p className="text-xs text-muted-foreground">Drag to reorder</p>}
-        </div>
-        {medicines.length === 0 ? (
-          <EmptyState
-            icon={PlusIcon}
-            title="No medicines added yet"
-            description="Add your first medicine above to get started"
-          />
-        ) : (
-          <DndContext
-            sensors={sensors}
-            collisionDetection={closestCenter}
-            onDragStart={handleDragStart}
-            onDragEnd={handleDragEnd}
-          >
-            <SortableContext
-              items={medicines.map((med) => med.id)}
-              strategy={verticalListSortingStrategy}
-            >
-              <ul className="space-y-2">
-                {medicines.map((med) => (
-                  <li key={med.id}>
-                    <SortableMedicineItem medicine={med} onDelete={handleDelete} />
-                  </li>
-                ))}
-              </ul>
-            </SortableContext>
-            <DragOverlay>
-              {activeMedicine ? (
-                <SortableMedicineItem medicine={activeMedicine} onDelete={handleDelete} />
-              ) : null}
-            </DragOverlay>
-          </DndContext>
-        )}
-      </div>
-    </div>
+      {medicines.length === 0 ? (
+        <EmptyState
+          title="No medicines added yet"
+          description="Add your first medicine above to get started."
+          icon={<Icon icon={Plus} size="lg" />}
+        />
+      ) : (
+        <List
+          hasDividers
+          density="compact"
+          reorderable={reorderable}
+          header={
+            <VStack gap={0.5}>
+              <Text type="label">Your medicines ({medicines.length})</Text>
+              <Text type="supporting">Drag the handle to reorder.</Text>
+            </VStack>
+          }
+        >
+          {medicines.map((medicine) => (
+            <ListItem
+              key={medicine.id}
+              itemKey={medicine.id}
+              label={medicine.name}
+              startContent={<Icon icon={Pill} color="secondary" />}
+              endContent={
+                <IconButton
+                  label={`Delete ${medicine.name}`}
+                  icon={<Icon icon={Trash2} color="error" />}
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => handleDelete(medicine)}
+                />
+              }
+            />
+          ))}
+        </List>
+      )}
+    </VStack>
   );
 };
 

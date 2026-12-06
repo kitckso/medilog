@@ -1,5 +1,4 @@
 import path from "path";
-import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite-plus";
 import { VitePWA } from "vite-plugin-pwa";
@@ -11,7 +10,16 @@ export default defineConfig({
   staged: {
     "*": "vp check --fix",
   },
-  fmt: {},
+  fmt: {
+    // Astryx writes these from its theme record; reformatting them makes
+    // `astryx doctor` report the generated theme module as stale.
+    ignorePatterns: [
+      "src/astryx-themes.ts",
+      "src/themes/**/*.css",
+      "src/themes/**/*.js",
+      "src/themes/**/*.d.ts",
+    ],
+  },
   lint: {
     plugins: ["oxc", "typescript", "unicorn", "react"],
     categories: {
@@ -133,7 +141,6 @@ export default defineConfig({
   },
   plugins: [
     react(),
-    tailwindcss(),
     VitePWA({
       // autoUpdate injects skipWaiting + clientsClaim (see vite-plugin-pwa index.js),
       // so a new worker activates and claims open tabs without user interaction.
@@ -151,8 +158,8 @@ export default defineConfig({
         name: "MediLog", // Full name of your application
         short_name: "MediLog", // Short name for home screen icon
         description: "A simple app to track medicine and supplement intake",
-        theme_color: "#f7f8fa", // Matches the app background (blurred header, not a solid primary bar)
-        background_color: "#f7f8fa", // Background color for the splash screen
+        theme_color: "#f0f0e0", // Matcha's light background-body, so browser chrome matches the app
+        background_color: "#f0f0e0", // Background color for the splash screen
         display: "standalone", // Makes the app feel more native (hides browser UI)
         icons: [
           {

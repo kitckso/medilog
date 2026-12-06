@@ -1,4 +1,8 @@
 import React from "react";
+import { Button } from "@astryxdesign/core/Button";
+import { Heading } from "@astryxdesign/core/Heading";
+import { Text } from "@astryxdesign/core/Text";
+import { VStack } from "@astryxdesign/core/VStack";
 
 interface ErrorBoundaryProps {
   children: React.ReactNode;
@@ -26,22 +30,17 @@ class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundarySta
   render(): React.ReactNode {
     if (this.state.hasError) {
       return (
-        <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-background p-6 text-center">
-          <h1 className="text-xl font-bold text-foreground">Something went wrong</h1>
-          <p className="text-muted-foreground">
-            An unexpected error occurred. Reloading usually fixes it. Your data is safe on this
+        <VStack gap={3} align="center" justify="center" height="100%" padding={6}>
+          <Heading level={1}>Something went wrong</Heading>
+          <Text type="supporting">
+            An unexpected error occurred. Reloading usually fixes it. Your data is still on this
             device.
-          </p>
-          <button
-            type="button"
-            onClick={() => window.location.reload()}
-            className="rounded-lg bg-primary px-4 py-2 font-medium text-primary-foreground hover:bg-primary/90"
-          >
-            Reload
-          </button>
-        </div>
+          </Text>
+          <Button label="Reload" variant="primary" onClick={() => window.location.reload()} />
+        </VStack>
       );
     }
+
     return this.props.children;
   }
 }

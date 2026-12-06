@@ -1,23 +1,32 @@
-import { PencilIcon, TrashIcon } from "lucide-react";
-import React, { useMemo, useState } from "react";
+// History view: searchable list of doses grouped by day, plus a calendar
+// picker that shows one day's records at a time.
+import { CalendarDays, ListOrdered, Pencil, Search, Trash2 } from "lucide-react";
+import { useMemo, useState } from "react";
+import { Button } from "@astryxdesign/core/Button";
+import { Calendar } from "@astryxdesign/core/Calendar";
+import type { ISODateString } from "@astryxdesign/core/Calendar";
+import { EmptyState } from "@astryxdesign/core/EmptyState";
+import { HStack } from "@astryxdesign/core/HStack";
+import { Heading } from "@astryxdesign/core/Heading";
+import { Icon } from "@astryxdesign/core/Icon";
+import { IconButton } from "@astryxdesign/core/IconButton";
+import { List, ListItem } from "@astryxdesign/core/List";
+import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
+import { Text } from "@astryxdesign/core/Text";
+import { TextInput } from "@astryxdesign/core/TextInput";
+import { useToast } from "@astryxdesign/core/Toast";
+import { VStack } from "@astryxdesign/core/VStack";
 import {
   filterRecordsByLocalDay,
   formatDateHeader,
   formatLongDate,
   formatTimeOfDay,
-  getRecordDateKeys,
+  parseLocalDateTime,
   sortRecordsByTimestampDesc,
-} from "@/lib/dateUtils";
-import { filterRecordsByQuery } from "@/lib/recordFilters";
+} from "../lib/dateUtils";
+import { filterRecordsByQuery } from "../lib/recordFilters";
 import type { IntakeRecord } from "../types";
-import Calendar from "./Calendar"; // Use the refactored Calendar component
 import EditRecordDialog from "./EditRecordDialog";
-import { Button } from "./ui/button"; // Import Shadcn Button
-import { Card } from "./ui/card"; // Import Shadcn Card
-import { Input } from "./ui/input";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs"; // Import Shadcn Tabs
-import { EmptyState } from "./ui/empty-state";
-import { toast } from "sonner";
 
 interface HistoryViewProps {
   records: IntakeRecord[];
@@ -28,15 +37,15 @@ interface HistoryViewProps {
 
 type ViewMode = "list" | "calendar";
 
-const HistoryView: React.FC<HistoryViewProps> = ({
+const HistoryView = ({
   records,
   onDeleteRecord,
   onRestoreRecord,
   onUpdateRecord,
-}) => {
+}: HistoryViewProps) => {
+  const showToast = useToast();
   const [viewMode, setViewMode] = useState<ViewMode>("list");
-  const [calendarMonth, setCalendarMonth] = useState(new Date());
-  const [selectedCalendarDate, setSelectedCalendarDate] = useState<Date | null>(null);
+  const [selectedDate, setSelectedDate] = useState<ISODateString | null>(null);
   const [query, setQuery] = useState("");
   const [editingRecord, setEditingRecord] = useState<IntakeRecord | null>(null);
 
@@ -47,53 +56,97 @@ const HistoryView: React.FC<HistoryViewProps> = ({
     [sortedRecords, query],
   );
 
-  // The search applies to the calendar view too (highlights and day records),
-  // so the filter never silently disappears when switching tabs.
-  const datesWithRecords = useMemo(() => getRecordDateKeys(filteredRecords), [filteredRecords]);
+  const groups = useMemo(() => {
+    const result: { header: string; records: IntakeRecord[] }[] = [];
+    for (const record of filteredRecords) {
+      const header = formatDateHeader(record.timestamp);
+      const last = result[result.length - 1];
+      if (last && last.header === header) {
+        last.records.push(record);
+      } else {
+        result.push({ header, records: [record] });
+      }
+    }
+    return result;
+  }, [filteredRecords]);
 
-  const recordsForSelectedDate = useMemo(() => {
-    if (!selectedCalendarDate) return [];
-    return filterRecordsByLocalDay(filteredRecords, selectedCalendarDate);
-  }, [filteredRecords, selectedCalendarDate]);
+  const selectedDateAsDate = useMemo(
+    () => (selectedDate ? new Date(parseLocalDateTime(selectedDate, "12:00")) : null),
+    [selectedDate],
+  );
+
+  const recordsForSelectedDate = useMemo(
+    () => (selectedDateAsDate ? filterRecordsByLocalDay(filteredRecords, selectedDateAsDate) : []),
+    [filteredRecords, selectedDateAsDate],
+  );
 
   const handleDelete = (record: IntakeRecord) => {
     const recordCopy = { ...record };
     onDeleteRecord(record.id);
-    toast.success(`"${record.medicineName}" deleted`, {
-      action: { label: "Undo", onClick: () => onRestoreRecord(recordCopy) },
+
+    // The dismiss handle is assigned before the button can be pressed, so the
+    // undo action closes its own toast.
+    let dismiss = () => {};
+    dismiss = showToast({
+      body: `"${record.medicineName}" deleted`,
+      autoHideDuration: 6000,
+      endContent: (
+        <Button
+          label="Undo"
+          variant="ghost"
+          size="sm"
+          onClick={() => {
+            onRestoreRecord(recordCopy);
+            dismiss();
+          }}
+        />
+      ),
     });
   };
 
-  const renderRecordActions = (record: IntakeRecord, sizeClasses: string) => (
-    <div className="ml-2 flex shrink-0 items-center sm:ml-4">
-      <Button
-        variant="ghost"
-        size="icon"
-        onClick={() => setEditingRecord(record)}
-        className="text-muted-foreground hover:bg-accent hover:text-accent-foreground"
-        aria-label={`Edit record for ${record.medicineName}`}
-      >
-        <PencilIcon className={sizeClasses} />
-      </Button>
-      <Button
-        variant="ghost"
-        size="icon"
-        onClick={() => handleDelete(record)}
-        className="text-destructive/70 hover:bg-destructive/10 hover:text-destructive"
-        aria-label={`Delete record for ${record.medicineName}`}
-      >
-        <TrashIcon className={sizeClasses} />
-      </Button>
-    </div>
+  const renderRecordList = (list: IntakeRecord[]) => (
+    <List hasDividers>
+      {list.map((record) => (
+        <ListItem
+          key={record.id}
+          itemKey={record.id}
+          startContent={
+            <Text type="supporting" hasTabularNumbers>
+              {formatTimeOfDay(record.timestamp)}
+            </Text>
+          }
+          label={record.medicineName}
+          description={record.details}
+          endContent={
+            <HStack gap={1}>
+              <IconButton
+                label={`Edit record for ${record.medicineName}`}
+                icon={<Icon icon={Pencil} />}
+                variant="ghost"
+                size="sm"
+                onClick={() => setEditingRecord(record)}
+              />
+              <IconButton
+                label={`Delete record for ${record.medicineName}`}
+                icon={<Icon icon={Trash2} color="error" />}
+                variant="ghost"
+                size="sm"
+                onClick={() => handleDelete(record)}
+              />
+            </HStack>
+          }
+        />
+      ))}
+    </List>
   );
 
   const renderListView = () => {
     if (sortedRecords.length === 0) {
       return (
         <EmptyState
-          icon={TrashIcon}
           title="No intake history yet"
-          description="Start recording your medications to see them here"
+          description="Start recording your medications to see them here."
+          icon={<Icon icon={CalendarDays} size="lg" />}
         />
       );
     }
@@ -101,169 +154,81 @@ const HistoryView: React.FC<HistoryViewProps> = ({
     if (filteredRecords.length === 0) {
       return (
         <EmptyState
-          icon={PencilIcon}
           title="No matching records"
-          description="Try a different search term"
+          description="Try a different search term."
+          icon={<Icon icon={Search} size="lg" />}
         />
       );
     }
 
-    let lastDateHeader: string | null = null;
     return (
-      <div className="space-y-4">
-        {filteredRecords.map((record) => {
-          const currentDateHeader = formatDateHeader(record.timestamp);
-          const showDateHeader = currentDateHeader !== lastDateHeader;
-          if (showDateHeader) {
-            lastDateHeader = currentDateHeader;
-          }
-          return (
-            <React.Fragment key={record.id}>
-              {showDateHeader && (
-                <div className="my-4 flex items-center gap-3 sm:my-6 first:mt-0">
-                  <div className="flex-grow border-t border-border"></div>
-                  <h3 className="shrink-0 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-                    {currentDateHeader}
-                  </h3>
-                  <div className="flex-grow border-t border-border"></div>
-                </div>
-              )}
-              <Card className="p-3 shadow-card transition-shadow duration-200 hover:shadow-float sm:p-4">
-                <div className="flex justify-between items-start">
-                  <div className="flex-1">
-                    <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3 mb-2">
-                      <h4 className="font-semibold text-foreground text-base sm:text-lg">
-                        {record.medicineName}
-                      </h4>
-                      <span className="w-fit rounded-full bg-muted px-2 py-1 text-xs text-muted-foreground tabular-nums sm:text-sm">
-                        {formatTimeOfDay(record.timestamp)}
-                      </span>
-                    </div>
-                    {record.details && (
-                      <div className="mt-2 rounded-lg bg-muted/60 p-2 sm:mt-3 sm:p-3">
-                        <p className="mb-1 text-xs font-medium text-muted-foreground sm:text-sm">
-                          Details:
-                        </p>
-                        <p className="text-xs text-foreground/80 sm:text-sm">{record.details}</p>
-                      </div>
-                    )}
-                  </div>
-                  {renderRecordActions(record, "w-4 h-4 sm:w-5 sm:h-5")}
-                </div>
-              </Card>
-            </React.Fragment>
-          );
-        })}
-      </div>
+      <VStack gap={5}>
+        {groups.map((group) => (
+          <VStack key={group.header} gap={2}>
+            <Text type="label" color="secondary">
+              {group.header}
+            </Text>
+            {renderRecordList(group.records)}
+          </VStack>
+        ))}
+      </VStack>
     );
   };
 
-  const renderCalendarView = () => {
-    return (
-      <div className="space-y-4">
-        <Calendar
-          currentMonth={calendarMonth}
-          onMonthChange={setCalendarMonth}
-          highlightedDays={datesWithRecords}
-          onDateSelect={(date) => {
-            setSelectedCalendarDate(date);
-          }}
-          selectedDate={selectedCalendarDate}
-        />
-        {selectedCalendarDate && (
-          <div className="mt-4">
-            <h3 className="mb-2 border-b pb-2 text-lg font-semibold">
-              Records for {formatLongDate(selectedCalendarDate)}:
-            </h3>
-            {recordsForSelectedDate.length > 0 ? (
-              <div className="space-y-3">
-                {recordsForSelectedDate.map((record) => (
-                  <Card
-                    key={record.id}
-                    className="p-4 shadow-card transition-shadow duration-200 hover:shadow-float"
-                  >
-                    <div className="flex justify-between items-start">
-                      <div className="flex-1">
-                        <div className="flex items-center gap-3 mb-2">
-                          <h4 className="font-semibold text-foreground text-lg">
-                            {record.medicineName}
-                          </h4>
-                          <span className="rounded-full bg-muted px-2 py-1 text-sm text-muted-foreground tabular-nums">
-                            {formatTimeOfDay(record.timestamp)}
-                          </span>
-                        </div>
-                        {record.details && (
-                          <div className="mt-3 rounded-lg bg-muted/60 p-3">
-                            <p className="mb-1 text-sm font-medium text-muted-foreground">
-                              Details:
-                            </p>
-                            <p className="text-sm text-foreground/80">{record.details}</p>
-                          </div>
-                        )}
-                      </div>
-                      {renderRecordActions(record, "w-5 h-5")}
-                    </div>
-                  </Card>
-                ))}
-              </div>
-            ) : (
-              <p className="text-muted-foreground py-4 text-center">No records for this day.</p>
-            )}
-          </div>
-        )}
-      </div>
-    );
-  };
+  const renderCalendarView = () => (
+    <VStack gap={4}>
+      <Calendar value={selectedDate} onChange={(value) => setSelectedDate(value)} />
+      {selectedDateAsDate ? (
+        <VStack gap={2}>
+          <Heading level={2}>Records for {formatLongDate(selectedDateAsDate)}</Heading>
+          {recordsForSelectedDate.length > 0 ? (
+            renderRecordList(recordsForSelectedDate)
+          ) : (
+            <Text type="supporting">No records for this day.</Text>
+          )}
+        </VStack>
+      ) : (
+        <Text type="supporting">Select a day to see its records.</Text>
+      )}
+    </VStack>
+  );
 
   return (
-    <div className="p-4 sm:p-6 space-y-4 sm:space-y-6">
-      <div className="text-center">
-        <h2 className="mb-2 text-xl font-bold tracking-tight sm:text-2xl">Intake History</h2>
-        <p className="text-sm text-muted-foreground sm:text-base">
-          View and manage your medication records
-        </p>
-      </div>
+    <VStack gap={5} paddingBlockEnd={2}>
+      <VStack gap={1}>
+        <Heading level={1}>History</Heading>
+        <Text type="supporting">View and manage your medication records.</Text>
+      </VStack>
 
       {sortedRecords.length > 0 && (
-        <Input
+        <TextInput
           type="search"
+          label="Search intake records"
+          isLabelHidden
+          startIcon={Search}
+          hasClear
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={setQuery}
           placeholder="Search by medicine or details"
-          aria-label="Search intake records"
-          className="w-full text-sm"
         />
       )}
 
-      {/* The Tabs component must wrap both the TabsList and TabsContent */}
-      <Tabs
+      <SegmentedControl
         value={viewMode}
-        onValueChange={(value) => setViewMode(value as ViewMode)}
-        className="w-full"
+        onChange={(value) => setViewMode(value as ViewMode)}
+        label="History view"
+        layout="fill"
+        size="sm"
       >
-        <TabsList className="mb-4 grid w-full grid-cols-2 sm:mb-6">
-          <TabsTrigger
-            value="list"
-            className="rounded-md sm:rounded-lg data-[state=active]:bg-card data-[state=active]:shadow-sm text-sm sm:text-base"
-          >
-            List View
-          </TabsTrigger>
-          <TabsTrigger
-            value="calendar"
-            className="rounded-md sm:rounded-lg data-[state=active]:bg-card data-[state=active]:shadow-sm text-sm sm:text-base"
-          >
-            Calendar View
-          </TabsTrigger>
-        </TabsList>
+        <SegmentedControlItem value="list" label="List" icon={<Icon icon={ListOrdered} />} />
+        <SegmentedControlItem
+          value="calendar"
+          label="Calendar"
+          icon={<Icon icon={CalendarDays} />}
+        />
+      </SegmentedControl>
 
-        {/* TabsContent must be inside the Tabs component */}
-        <TabsContent value="list" className="mt-0">
-          {renderListView()}
-        </TabsContent>
-        <TabsContent value="calendar" className="mt-0">
-          {renderCalendarView()}
-        </TabsContent>
-      </Tabs>
+      {viewMode === "list" ? renderListView() : renderCalendarView()}
 
       <EditRecordDialog
         record={editingRecord}
@@ -275,7 +240,7 @@ const HistoryView: React.FC<HistoryViewProps> = ({
           setEditingRecord(null);
         }}
       />
-    </div>
+    </VStack>
   );
 };
 

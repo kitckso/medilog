@@ -8,7 +8,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>MediLog</title>
     <link rel="manifest" href="/manifest.webmanifest" />
-    <meta name="theme-color" content="#f7f8fa" />
+    <meta name="theme-color" content="#f0f0e0" />
     <!-- Applies the cached theme before first paint so a dark reload never
          flashes white. Mirrors next-themes' `attribute="class"` storage. -->
     <script>
@@ -23,7 +23,7 @@
           document.documentElement.style.colorScheme = dark ? "dark" : "light";
           document
             .querySelector('meta[name="theme-color"]')
-            ?.setAttribute("content", dark ? "#1b1d24" : "#f7f8fa");
+            ?.setAttribute("content", dark ? "#12140e" : "#f0f0e0");
         } catch {
           /* localStorage or matchMedia unavailable - light theme is the fallback */
         }

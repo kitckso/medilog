@@ -1,18 +1,19 @@
-// App.tsx
-import React, { useCallback, useEffect, useRef, useState } from "react";
-import BottomNavigation from "./components/BottomNavigation";
-import Header from "./components/Header";
+import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
+import { AppShell } from "@astryxdesign/core/AppShell";
+import { Layout, LayoutContent, LayoutFooter } from "@astryxdesign/core/Layout";
+import { Skeleton } from "@astryxdesign/core/Skeleton";
+import { useToast } from "@astryxdesign/core/Toast";
+import { VStack } from "@astryxdesign/core/VStack";
+import { BottomNav, PageTopNav } from "./components/AppNavigation";
 import HistoryView from "./components/HistoryView";
 import ManageMedicinesView from "./components/ManageMedicinesView";
 import RecordView from "./components/RecordView";
-import SettingsView from "./components/SettingsView"; // Import SettingsView
+import SettingsView from "./components/SettingsView";
 import * as storageService from "./services/storageService";
 import type { AppView, IntakeRecord, MedicineItem } from "./types";
-import { Toaster } from "@/components/ui/sonner";
-import { Skeleton } from "@/components/ui/skeleton";
-import { toast } from "sonner"; // Import toast
 
-const App: React.FC = () => {
+const App = () => {
+  const showToast = useToast();
   const [medicines, setMedicines] = useState<MedicineItem[]>([]);
   const [intakeRecords, setIntakeRecords] = useState<IntakeRecord[]>([]);
   const [currentView, setCurrentView] = useState<AppView>("record");
@@ -34,21 +35,33 @@ const App: React.FC = () => {
   }, []);
 
   // State + storage are updated together in one place, from the event handler.
-  const commitMedicines = useCallback((updated: MedicineItem[]) => {
-    medicinesRef.current = updated;
-    setMedicines(updated);
-    if (!storageService.saveMedicines(updated)) {
-      toast.error("Couldn't save your changes - storage may be full or unavailable.");
-    }
-  }, []);
+  const commitMedicines = useCallback(
+    (updated: MedicineItem[]) => {
+      medicinesRef.current = updated;
+      setMedicines(updated);
+      if (!storageService.saveMedicines(updated)) {
+        showToast({
+          type: "error",
+          body: "Couldn't save your changes - storage may be full or unavailable.",
+        });
+      }
+    },
+    [showToast],
+  );
 
-  const commitIntakeRecords = useCallback((updated: IntakeRecord[]) => {
-    intakeRecordsRef.current = updated;
-    setIntakeRecords(updated);
-    if (!storageService.saveIntakeRecords(updated)) {
-      toast.error("Couldn't save your changes - storage may be full or unavailable.");
-    }
-  }, []);
+  const commitIntakeRecords = useCallback(
+    (updated: IntakeRecord[]) => {
+      intakeRecordsRef.current = updated;
+      setIntakeRecords(updated);
+      if (!storageService.saveIntakeRecords(updated)) {
+        showToast({
+          type: "error",
+          body: "Couldn't save your changes - storage may be full or unavailable.",
+        });
+      }
+    },
+    [showToast],
+  );
 
   const handleNavigate = useCallback((view: AppView) => {
     setCurrentView(view);
@@ -83,11 +96,6 @@ const App: React.FC = () => {
     [commitIntakeRecords],
   );
 
-  /**
-   * Callback to reorder medicine items.
-   * This function is passed to ManageMedicinesView and is called when a drag-and-drop reorder occurs.
-   * @param newOrder The new array of MedicineItem in their reordered sequence.
-   */
   const handleReorderMedicines = useCallback(
     (newOrder: MedicineItem[]) => {
       commitMedicines(newOrder);
@@ -114,9 +122,9 @@ const App: React.FC = () => {
       commitIntakeRecords(
         storageService.updateIntakeRecordItem(intakeRecordsRef.current, id, { timestamp, details }),
       );
-      toast.success("Record updated");
+      showToast({ body: "Record updated", autoHideDuration: 2200 });
     },
-    [commitIntakeRecords],
+    [commitIntakeRecords, showToast],
   );
 
   const handleRestoreMedicine = useCallback(
@@ -126,62 +134,66 @@ const App: React.FC = () => {
     [commitMedicines],
   );
 
-  // Handler functions for SettingsView
   const handleExportData = useCallback(() => {
     storageService.exportData();
-    toast.success("Data exported successfully!");
-  }, []);
+    showToast({ body: "Data exported successfully!", autoHideDuration: 2500 });
+  }, [showToast]);
 
   const handleImportData = useCallback(
-    async (event: React.ChangeEvent<HTMLInputElement>) => {
+    async (event: ChangeEvent<HTMLInputElement>) => {
       const file = event.target.files?.[0];
       if (!file) {
-        toast.info("No file selected.");
+        showToast({ body: "No file selected." });
         return;
       }
       const result = await storageService.importData(file);
       if (result.success && result.medicines && result.intakeRecords) {
         commitMedicines(result.medicines);
         commitIntakeRecords(result.intakeRecords);
-        toast.success("Data imported successfully!");
+        showToast({ body: "Data imported successfully!", autoHideDuration: 2500 });
       } else {
-        toast.error(`Import failed: ${result.error}`);
+        showToast({ type: "error", body: `Import failed: ${result.error}` });
       }
       event.target.value = "";
     },
-    [commitMedicines, commitIntakeRecords],
+    [commitMedicines, commitIntakeRecords, showToast],
   );
 
   const handleClearData = useCallback(() => {
     // Persist first; only clear in-memory state once the wipe actually stuck,
     // otherwise the UI would look empty while storage still holds the data.
     if (!storageService.clearAllData()) {
-      toast.error("Couldn't clear data - storage may be full or unavailable.");
+      showToast({
+        type: "error",
+        body: "Couldn't clear data - storage may be full or unavailable.",
+      });
       return;
     }
     medicinesRef.current = [];
     intakeRecordsRef.current = [];
     setMedicines([]);
     setIntakeRecords([]);
-    toast.success("All data cleared successfully!");
-  }, []);
+    showToast({ body: "All data cleared successfully!", autoHideDuration: 2500 });
+  }, [showToast]);
 
   const renderView = () => {
     if (isLoading) {
-      // Skeleton placeholder shaped like the record screen it stands in for.
       return (
-        <div className="flex flex-1 flex-col p-4">
-          <Skeleton className="h-7 w-36" />
-          <Skeleton className="mt-2 h-4 w-48" />
-          <div className="mt-6 grid grid-cols-2 gap-2.5">
-            {[0, 1, 2, 3].map((i) => (
-              <Skeleton key={i} className="h-28 rounded-2xl" />
+        <VStack gap={5}>
+          <VStack gap={2}>
+            <Skeleton width={150} height={30} radius={2} />
+            <Skeleton width={210} height={16} radius={2} />
+          </VStack>
+          <Skeleton height={36} radius="rounded" />
+          <VStack gap={2}>
+            {[0, 1, 2, 3].map((index) => (
+              <Skeleton key={index} height={64} radius={3} index={index} />
             ))}
-          </div>
-          <Skeleton className="mt-5 h-24 rounded-2xl" />
-        </div>
+          </VStack>
+        </VStack>
       );
     }
+
     switch (currentView) {
       case "record":
         return (
@@ -211,7 +223,7 @@ const App: React.FC = () => {
             onRestoreMedicine={handleRestoreMedicine}
           />
         );
-      case "settings": // Add settings case
+      case "settings":
         return (
           <SettingsView
             onExportData={handleExportData}
@@ -232,14 +244,18 @@ const App: React.FC = () => {
   };
 
   return (
-    <div className="flex h-dvh flex-col overflow-hidden bg-background">
-      <Header />
-      <main className="flex flex-1 flex-col overflow-y-auto">
-        <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col">{renderView()}</div>
-      </main>
-      <BottomNavigation currentView={currentView} onNavigate={handleNavigate} />
-      <Toaster position="top-center" />
-    </div>
+    <AppShell height="fill" variant="elevated" topNav={<PageTopNav />} contentPadding={0}>
+      <Layout
+        height="fill"
+        contentWidth={640}
+        content={<LayoutContent padding={4}>{renderView()}</LayoutContent>}
+        footer={
+          <LayoutFooter padding={1.5}>
+            <BottomNav currentView={currentView} onNavigate={handleNavigate} />
+          </LayoutFooter>
+        }
+      />
+    </AppShell>
   );
 };
 

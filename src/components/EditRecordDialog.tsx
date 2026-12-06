@@ -1,17 +1,16 @@
-import React, { useState } from "react";
+import { useState } from "react";
+import { Button } from "@astryxdesign/core/Button";
+import type { ISODateString } from "@astryxdesign/core/Calendar";
+import { DateInput } from "@astryxdesign/core/DateInput";
+import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
+import { HStack } from "@astryxdesign/core/HStack";
+import { Layout, LayoutContent, LayoutFooter } from "@astryxdesign/core/Layout";
+import { TextInput } from "@astryxdesign/core/TextInput";
+import { TimeInput } from "@astryxdesign/core/TimeInput";
+import type { ISOTimeString } from "@astryxdesign/core/TimeInput";
+import { VStack } from "@astryxdesign/core/VStack";
+import { formatTimeForInput, parseLocalDateTime, toLocalDateKey } from "../lib/dateUtils";
 import type { IntakeRecord } from "../types";
-import { formatTimeForInput, parseLocalDateTime, toLocalDateKey } from "@/lib/dateUtils";
-import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 
 interface EditRecordDialogProps {
   record: IntakeRecord | null;
@@ -25,93 +24,86 @@ interface EditRecordFormProps {
   onCancel: () => void;
 }
 
-const EditRecordForm: React.FC<EditRecordFormProps> = ({ record, onSave, onCancel }) => {
-  const [date, setDate] = useState(() => toLocalDateKey(new Date(record.timestamp)));
-  const [time, setTime] = useState(() => formatTimeForInput(new Date(record.timestamp)));
+const EditRecordForm = ({ record, onSave, onCancel }: EditRecordFormProps) => {
+  const [date, setDate] = useState<ISODateString>(
+    () => toLocalDateKey(new Date(record.timestamp)) as ISODateString,
+  );
+  const [time, setTime] = useState<ISOTimeString>(
+    () => formatTimeForInput(new Date(record.timestamp)) as ISOTimeString,
+  );
   const [details, setDetails] = useState(record.details ?? "");
 
   const timestamp = parseLocalDateTime(date, time);
   const isValid = Boolean(date) && Boolean(time) && !Number.isNaN(timestamp);
 
-  const handleSave = () => {
-    if (!isValid) return;
-    onSave(record.id, timestamp, details);
-  };
-
   return (
-    <>
-      <div className="grid grid-cols-2 gap-3">
-        <div>
-          <Label htmlFor="edit-record-date" className="mb-1 block text-xs text-muted-foreground">
-            Date
-          </Label>
-          <Input
-            id="edit-record-date"
-            type="date"
-            value={date}
-            onChange={(e) => setDate(e.target.value)}
-            className="w-full text-sm"
-          />
-        </div>
-        <div>
-          <Label htmlFor="edit-record-time" className="mb-1 block text-xs text-muted-foreground">
-            Time
-          </Label>
-          <Input
-            id="edit-record-time"
-            type="time"
-            value={time}
-            onChange={(e) => setTime(e.target.value)}
-            className="w-full text-sm"
-          />
-        </div>
-      </div>
-      <div>
-        <Label htmlFor="edit-record-details" className="mb-1 block text-xs text-muted-foreground">
-          Details
-        </Label>
-        <Input
-          id="edit-record-details"
-          type="text"
-          value={details}
-          onChange={(e) => setDetails(e.target.value)}
-          placeholder="Details (e.g., 500mg)"
-          className="w-full text-sm"
+    <Layout
+      height="auto"
+      header={
+        <DialogHeader
+          title="Edit record"
+          subtitle={`Update the date, time, or details for ${record.medicineName}.`}
+          onOpenChange={onCancel}
         />
-      </div>
-      <DialogFooter>
-        <Button variant="outline" onClick={onCancel}>
-          Cancel
-        </Button>
-        <Button onClick={handleSave} disabled={!isValid}>
-          Save
-        </Button>
-      </DialogFooter>
-    </>
+      }
+      content={
+        <LayoutContent isScrollable={false} padding={3}>
+          <VStack gap={3}>
+            {/* Side by side, the fields keep their intrinsic widths and
+                collide on narrow dialogs, so each gets a full-width row. */}
+            <VStack gap={2}>
+              <DateInput
+                label="Date"
+                format="date"
+                size="sm"
+                value={date}
+                onChange={(value) => value && setDate(value)}
+              />
+              <TimeInput
+                label="Time"
+                size="sm"
+                value={time}
+                onChange={(value) => value && setTime(value)}
+              />
+            </VStack>
+            <TextInput
+              label="Details"
+              isOptional
+              value={details}
+              onChange={setDetails}
+              placeholder="e.g. 500mg"
+            />
+          </VStack>
+        </LayoutContent>
+      }
+      footer={
+        <LayoutFooter hasDivider padding={3}>
+          <HStack gap={2} justify="end">
+            <Button label="Cancel" variant="ghost" onClick={onCancel} />
+            <Button
+              label="Save"
+              variant="primary"
+              isDisabled={!isValid}
+              onClick={() => onSave(record.id, timestamp, details)}
+            />
+          </HStack>
+        </LayoutFooter>
+      }
+    />
   );
 };
 
-const EditRecordDialog: React.FC<EditRecordDialogProps> = ({ record, onOpenChange, onSave }) => {
-  return (
-    <Dialog open={record !== null} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Edit record</DialogTitle>
-          <DialogDescription>
-            Update the date, time or details for {record?.medicineName}.
-          </DialogDescription>
-        </DialogHeader>
-        {record && (
-          <EditRecordForm
-            key={record.id}
-            record={record}
-            onSave={onSave}
-            onCancel={() => onOpenChange(false)}
-          />
-        )}
-      </DialogContent>
-    </Dialog>
-  );
-};
+const EditRecordDialog = ({ record, onOpenChange, onSave }: EditRecordDialogProps) => (
+  <Dialog isOpen={record !== null} onOpenChange={onOpenChange} width={400} purpose="form">
+    {record ? (
+      <EditRecordForm
+        key={record.id}
+        record={record}
+        onSave={onSave}
+        onCancel={() => onOpenChange(false)}
+      />
+    ) : null}
+  </Dialog>
+);
 
 export default EditRecordDialog;
